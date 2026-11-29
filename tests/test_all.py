@@ -2,6 +2,8 @@
 1. The template says what the rubric needs (slide 22 + SIS 3 list) and has no secrets.
 2. The idempotent consumer, taken from the template itself, run against a fake DynamoDB (moto).
 """
+import contextlib
+import io
 import json
 import os
 import sys
@@ -55,6 +57,11 @@ def test_template():
             assert key not in props, "%s hard-codes %s" % (name, key)
         if TYPE[name] == "AWS::Lambda::Function":
             assert "FunctionName" not in props, "%s hard-codes FunctionName" % name
+    # Practice 8: tracing is on, the role may write traces, the function gets the environment name
+    assert R["ConsumerFunction"]["TracingConfig"]["Mode"] == "Active"
+    assert R["OrderEventsTopic"]["TracingConfig"] == "Active"
+    assert any("AWSXrayWriteOnlyAccess" in p for p in R["ConsumerRole"]["ManagedPolicyArns"])
+    assert "ENV_NAME" in R["ConsumerFunction"]["Environment"]["Variables"]
     # no secrets in the template
     low = raw.lower()
     for bad in ("akia", "aws_secret_access_key", "password"):
@@ -82,8 +89,17 @@ def test_consumer():
             return it.get("orders", {}).get("N"), it.get("revenue", {}).get("N")
 
         good = json.dumps({"orderId": "o-1", "customer": "ruslan", "total": 25.5})
-        r = mod.lambda_handler({"Records": [{"messageId": "m1", "body": good}]}, None)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            r = mod.lambda_handler({"Records": [{"messageId": "m1", "body": good}]}, None)
         assert r == {"batchItemFailures": []} and totals() == ("1", "25.5"), totals()
+        # Practice 8: every log line is JSON, and one line is an EMF metric record
+        lines = [json.loads(x) for x in out.getvalue().splitlines()]
+        assert any(x.get("msg") == "order processed" and x["level"] == "INFO" for x in lines)
+        emf = [x for x in lines if "_aws" in x]
+        assert len(emf) == 1 and emf[0]["OrdersProcessed"] == 1 and emf[0]["OrdersFailed"] == 0, emf
+        spec = emf[0]["_aws"]["CloudWatchMetrics"][0]
+        assert spec["Namespace"] == "OrdersPlatform" and len(spec["Dimensions"][0]) <= 2
         r = mod.lambda_handler({"Records": [{"messageId": "m2", "body": good}]}, None)  # duplicate
         assert r == {"batchItemFailures": []} and totals() == ("1", "25.5"), "duplicate changed totals"
         r = mod.lambda_handler({"Records": [{"messageId": "m3", "body": "poison"},

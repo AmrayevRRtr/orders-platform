@@ -82,3 +82,28 @@ batch window 5 s, maximum concurrency 2.
 - A template creates empty tables and queues: data, backups and migrations are a separate problem.
 - The AWS account, credentials and the first `git commit` are manual steps.
 - If a stack ends in `ROLLBACK_COMPLETE` after the first create, delete it and deploy again.
+
+## Observability (Practice 8)
+
+* **Custom metric** (Embedded Metric Format, printed by the consumer): namespace `OrdersPlatform`,
+  dimension `Env`, metrics `OrdersProcessed`, `DuplicatesIgnored`, `OrdersFailed`.
+* **Structured logs:** every line of the consumer is one JSON object with `level`, `msg`, `messageId`
+  (and `errorType` for failures).
+* **Tracing:** active tracing on the Lambda function and on the SNS topic (trace map: SNS - SQS - Lambda).
+* **Test traffic:** `./scripts/traffic.sh <stack-name> [N]` publishes N different orders.
+
+Saved Logs Insights query "orders-by-outcome" (log group of the consumer function):
+
+```
+fields @timestamp, level, msg, errorType
+| filter ispresent(msg)
+| stats count(*) as n by level, msg, errorType
+| sort n desc
+| limit 20
+```
+
+Alarm (created in the console): `orders-dlq-not-empty`, metric `AWS/SQS ApproximateNumberOfMessagesVisible`
+of the dead-letter queue, statistic Maximum, period 1 minute, 1 of 1, threshold > 0, missing data treated
+as not breaching, action: SNS topic `orders-alarms` (email subscription confirmed).
+
+Dashboard JSON: `dashboards/orders-dashboard.json`.

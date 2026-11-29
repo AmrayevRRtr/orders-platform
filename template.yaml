@@ -124,6 +124,8 @@ Resources:
 
   OrderEventsTopic:
     Type: AWS::SNS::Topic
+    Properties:
+      TracingConfig: Active   # Practice 8: the trace starts at SNS and continues through SQS into Lambda
 
   # SNS may write to the queue only from this topic (aws:SourceArn condition)
   OrdersQueuePolicy:
@@ -177,6 +179,7 @@ Resources:
             Action: sts:AssumeRole
       ManagedPolicyArns:
         - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+        - arn:aws:iam::aws:policy/AWSXrayWriteOnlyAccess
       Policies:
         - PolicyName: consumer-access
           PolicyDocument:
@@ -201,19 +204,43 @@ Resources:
       Role: !GetAtt ConsumerRole.Arn
       Timeout: 5
       MemorySize: 128
+      TracingConfig:
+        Mode: Active
       Environment:
         Variables:
           TABLE_NAME: !Ref OrdersTable
+          ENV_NAME: !Ref Env
       Code:
         ZipFile: |
           import json
           import os
+          import time
           from decimal import Decimal
 
           import boto3
 
           DDB = boto3.client("dynamodb")
           TABLE = os.environ["TABLE_NAME"]
+          ENV = os.environ.get("ENV_NAME", "dev")
+
+
+          def log(level, msg, **fields):
+              # one JSON object per line: easy to query in Logs Insights
+              print(json.dumps(dict({"level": level, "msg": msg}, **fields)))
+
+
+          def emit_metrics(processed, duplicates, failed):
+              # Embedded Metric Format: CloudWatch turns this log line into custom metrics
+              print(json.dumps({
+                  "_aws": {"Timestamp": int(time.time() * 1000),
+                           "CloudWatchMetrics": [{
+                               "Namespace": "OrdersPlatform",
+                               "Dimensions": [["Env"]],
+                               "Metrics": [{"Name": "OrdersProcessed", "Unit": "Count"},
+                                           {"Name": "DuplicatesIgnored", "Unit": "Count"},
+                                           {"Name": "OrdersFailed", "Unit": "Count"}]}]},
+                  "Env": ENV, "OrdersProcessed": processed,
+                  "DuplicatesIgnored": duplicates, "OrdersFailed": failed}))
 
 
           def is_duplicate(err):
@@ -247,20 +274,26 @@ Resources:
 
           def lambda_handler(event, context):
               failed = []
+              processed = duplicates = 0
               for record in event["Records"]:
                   msg_id = record["messageId"]
                   try:
                       order_id = process(record["body"])
-                      print(json.dumps({"msg": "order processed", "orderId": order_id, "messageId": msg_id}))
+                      processed += 1
+                      log("INFO", "order processed", orderId=order_id, messageId=msg_id)
                   except DDB.exceptions.TransactionCanceledException as e:
                       if is_duplicate(e):
-                          print(json.dumps({"msg": "duplicate ignored", "messageId": msg_id}))
+                          duplicates += 1
+                          log("INFO", "duplicate ignored", messageId=msg_id)
                       else:
-                          print(json.dumps({"msg": "transaction cancelled", "messageId": msg_id}))
+                          log("ERROR", "transaction cancelled", messageId=msg_id,
+                              errorType="TransactionCanceled")
                           failed.append({"itemIdentifier": msg_id})
                   except Exception as e:
-                      print(json.dumps({"msg": "processing failed", "messageId": msg_id, "error": repr(e)}))
+                      log("ERROR", "processing failed", messageId=msg_id,
+                          errorType=type(e).__name__, error=repr(e))
                       failed.append({"itemIdentifier": msg_id})
+              emit_metrics(processed, duplicates, len(failed))
               return {"batchItemFailures": failed}
 
   ConsumerLogGroup:
