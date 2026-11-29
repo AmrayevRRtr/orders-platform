@@ -1,0 +1,95 @@
+{
+    "widgets": [
+        {
+            "type": "alarm",
+            "x": 0,
+            "y": 0,
+            "width": 6,
+            "height": 2,
+            "properties": {
+                "title": "",
+                "alarms": [
+                    "arn:aws:cloudwatch:eu-central-1:711257802404:alarm:orders-dlq-not-empty"
+                ]
+            }
+        },
+        {
+            "type": "metric",
+            "x": 6,
+            "y": 0,
+            "width": 6,
+            "height": 6,
+            "properties": {
+                "metrics": [
+                    [ "AWS/SNS", "NumberOfMessagesPublished", "TopicName", "orders-dev-OrderEventsTopic-hqfYlYp9tuJC", { "region": "eu-central-1" } ],
+                    [ "AWS/Lambda", "Invocations", "FunctionName", "orders-dev-ConsumerFunction-8dplyWGLQmU3", { "region": "eu-central-1" } ]
+                ],
+                "view": "timeSeries",
+                "stacked": false,
+                "region": "eu-central-1",
+                "stat": "Sum",
+                "period": 60,
+                "title": "Traffic"
+            }
+        },
+        {
+            "type": "metric",
+            "x": 12,
+            "y": 0,
+            "width": 6,
+            "height": 6,
+            "properties": {
+                "metrics": [
+                    [ "OrdersPlatform", "OrdersFailed", "Env", "dev", { "region": "eu-central-1" } ],
+                    [ "AWS/Lambda", "Errors", "FunctionName", "orders-dev-ConsumerFunction-8dplyWGLQmU3", { "region": "eu-central-1" } ]
+                ],
+                "view": "timeSeries",
+                "stacked": false,
+                "region": "eu-central-1",
+                "period": 60,
+                "stat": "Sum",
+                "title": "Errors"
+            }
+        },
+        {
+            "type": "metric",
+            "x": 18,
+            "y": 0,
+            "width": 6,
+            "height": 6,
+            "properties": {
+                "metrics": [
+                    [ "AWS/Lambda", "Duration", "FunctionName", "orders-dev-ConsumerFunction-8dplyWGLQmU3", { "stat": "p50" } ],
+                    [ "...", { "stat": "p95" } ],
+                    [ "..." ]
+                ],
+                "view": "timeSeries",
+                "stacked": false,
+                "title": "Latency",
+                "region": "eu-central-1",
+                "stat": "p99",
+                "period": 60
+            }
+        },
+        {
+            "type": "metric",
+            "x": 0,
+            "y": 2,
+            "width": 6,
+            "height": 6,
+            "properties": {
+                "metrics": [
+                    [ "AWS/SQS", "ApproximateAgeOfOldestMessage", "QueueName", "orders-dev-OrdersQueue-avvFy5CLTnEr" ],
+                    [ ".", "ApproximateNumberOfMessagesVisible", ".", "orders-dev-OrdersDLQ-o2hKqM8jYh5k" ],
+                    [ "AWS/Lambda", "ConcurrentExecutions", "FunctionName", "orders-dev-ConsumerFunction-8dplyWGLQmU3" ]
+                ],
+                "view": "timeSeries",
+                "stacked": false,
+                "title": "Saturation",
+                "region": "eu-central-1",
+                "stat": "Maximum",
+                "period": 60
+            }
+        }
+    ]
+}
